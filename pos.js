@@ -346,7 +346,9 @@ async function loadPedidosHoy() {
   const sumRes = await api("getDaySummary", { pin: state.posPin || "", adminPassword: state.adminPass || "" })
     .catch(() => ({ ok: false }));
   if (!sumRes.ok) {
-    listEl.innerHTML = "<p style='color:var(--text-lt);font-size:.82rem'>Sin conexión · toca ↻ actualizar</p>";
+    listEl.innerHTML = "<p style='color:var(--text-lt);font-size:.82rem'>Google no responde, reintentando…</p>";
+    clearTimeout(window._reintentoHoy);
+    window._reintentoHoy = setTimeout(loadPedidosHoy, 5000);
     if (resumenEl) resumenEl.textContent = "";
     const topEl = document.getElementById("pos-top-productos");
     if (topEl && topEl.textContent.includes("Cargando")) topEl.innerHTML = "<p style='color:var(--text-lt);font-size:.82rem'>Sin conexión</p>";
