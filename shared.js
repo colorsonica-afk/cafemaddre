@@ -16,7 +16,7 @@ let state = {
 };
 
 // ── API ───────────────────────────────────────────────────────
-// Si Google se queda pegado, una consulta de solo lectura a los 10 s y se vuelve a intentar (hasta 6 veces). Las que guardan datos (ventas, etc.)
+// Si Google se queda pegado, una consulta de solo lectura se corta a los 10 s y se vuelve a intentar (hasta 6 veces). Las que guardan datos (ventas, etc.)
 // no se repiten solas para no duplicar nada; esperan hasta 60 s.
 const API_LECTURA = ["getProducts", "getDaySummary", "getAdminSummary", "getProfile",
   "getClienteHistorial", "getClienteStats", "getMusica", "getTrueque", "searchClient", "searchClientPOS"];
