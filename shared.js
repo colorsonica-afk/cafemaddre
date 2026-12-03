@@ -16,8 +16,7 @@ let state = {
 };
 
 // ── API ───────────────────────────────────────────────────────
-// Si Google se queda pegado, una consulta de solo lectura se corta a los 20 s
-// y se vuelve a intentar (hasta 3 veces). Las que guardan datos (ventas, etc.)
+// Si Google se queda pegado, una consulta de solo lectura a los 10 s y se vuelve a intentar (hasta 6 veces). Las que guardan datos (ventas, etc.)
 // no se repiten solas para no duplicar nada; esperan hasta 60 s.
 const API_LECTURA = ["getProducts", "getDaySummary", "getAdminSummary", "getProfile",
   "getClienteHistorial", "getClienteStats", "getMusica", "getTrueque", "searchClient", "searchClientPOS"];
@@ -52,12 +51,14 @@ async function apiUnaVez(action, params, msLimite) {
 
 async function api(action, params = {}) {
   const lectura = API_LECTURA.includes(action);
-  const intentos = lectura ? 3 : 1;
+  const intentos = lectura ? 6 : 1;
   let res;
   for (let i = 0; i < intentos; i++) {
-    res = await apiUnaVez(action, params, lectura ? 20000 : 60000);
+    // Cada intento con un parámetro distinto para que no se quede pegado en la misma petición.
+    const p = lectura ? { ...params, _n: Date.now() + "" + i } : params;
+    res = await apiUnaVez(action, p, lectura ? 10000 : 60000);
     if (!res._red) break;
-    if (i < intentos - 1) await new Promise(r => setTimeout(r, 1500));
+    if (i < intentos - 1) await new Promise(r => setTimeout(r, 800));
   }
   return res;
 }
