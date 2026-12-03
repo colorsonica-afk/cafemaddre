@@ -39,9 +39,16 @@ let posState = {
 
 async function initPOS() {
   showLoading();
-  const res = await api("getProducts");
+  let res = await api("getProducts");
+  // Si Google no responde, seguir intentando solo (sin quedarse en "Cargando...").
+  while (!res.ok) {
+    hideLoading();
+    toast("⏳ Google no responde, reintentando…", 8000);
+    await new Promise(r => setTimeout(r, 5000));
+    showLoading();
+    res = await api("getProducts");
+  }
   hideLoading();
-  if (!res.ok) { toast("Error cargando config"); return; }
   posState.productos = (res.productos || [])
     .map((p, i) => ({ nombre: p.nombre, precio: Number(p.precio) || 0, vendidos: Number(p.vendidos) || 0, orden: i }))
     // Más vendidos (últimos 30 días) primero; empates conservan el orden de CONFIG.
@@ -339,8 +346,11 @@ async function loadPedidosHoy() {
   const sumRes = await api("getDaySummary", { pin: state.posPin || "", adminPassword: state.adminPass || "" })
     .catch(() => ({ ok: false }));
   if (!sumRes.ok) {
-    listEl.innerHTML = "<p style='color:var(--text-lt);font-size:.82rem'>Sin conexión</p>";
+    listEl.innerHTML = "<p style='color:var(--text-lt);font-size:.82rem'>Sin conexión · toca ↻ actualizar</p>";
     if (resumenEl) resumenEl.textContent = "";
+    const topEl = document.getElementById("pos-top-productos");
+    if (topEl && topEl.textContent.includes("Cargando")) topEl.innerHTML = "<p style='color:var(--text-lt);font-size:.82rem'>Sin conexión</p>";
+    loadHistoricoProductos();
     return;
   }
   if (resumenEl) {

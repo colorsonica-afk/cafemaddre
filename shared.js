@@ -16,23 +16,50 @@ let state = {
 };
 
 // ── API ───────────────────────────────────────────────────────
-async function api(action, params = {}) {
+// Si Google se queda pegado, una consulta de solo lectura se corta a los 20 s
+// y se vuelve a intentar (hasta 3 veces). Las que guardan datos (ventas, etc.)
+// no se repiten solas para no duplicar nada; esperan hasta 60 s.
+const API_LECTURA = ["getProducts", "getDaySummary", "getAdminSummary", "getProfile",
+  "getClienteHistorial", "getClienteStats", "getMusica", "getTrueque", "searchClient", "searchClientPOS"];
+
+async function apiUnaVez(action, params, msLimite) {
   const qs  = new URLSearchParams({ action, ...params }).toString();
-  // Apps Script requiere follow redirect pero con mode cors
-  const res = await fetch(SCRIPT_URL + "?" + qs, {
-    method: "GET",
-    redirect: "follow",
-    headers: { "Content-Type": "text/plain" },
-  });
-  const text = await res.text();
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), msLimite);
   try {
-    return JSON.parse(text);
+    // Apps Script requiere follow redirect pero con mode cors
+    const res = await fetch(SCRIPT_URL + "?" + qs, {
+      method: "GET",
+      redirect: "follow",
+      headers: { "Content-Type": "text/plain" },
+      signal: ctl.signal,
+    });
+    const text = await res.text();
+    try {
+      return JSON.parse(text);
+    } catch(e) {
+      // Si Google redirige a echo, extraer JSON del body
+      const match = text.match(/\{.*\}/s);
+      if (match) return JSON.parse(match[0]);
+      return { ok: false, error: "Error de conexión con el servidor", _red: true };
+    }
   } catch(e) {
-    // Si Google redirige a echo, extraer JSON del body
-    const match = text.match(/\{.*\}/s);
-    if (match) return JSON.parse(match[0]);
-    return { ok: false, error: "Error de conexión con el servidor" };
+    return { ok: false, error: "Sin conexión", _red: true };
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+async function api(action, params = {}) {
+  const lectura = API_LECTURA.includes(action);
+  const intentos = lectura ? 3 : 1;
+  let res;
+  for (let i = 0; i < intentos; i++) {
+    res = await apiUnaVez(action, params, lectura ? 20000 : 60000);
+    if (!res._red) break;
+    if (i < intentos - 1) await new Promise(r => setTimeout(r, 1500));
+  }
+  return res;
 }
 
 // ── Screens ───────────────────────────────────────────────────
