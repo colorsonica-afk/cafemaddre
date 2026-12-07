@@ -343,6 +343,7 @@ async function loadPedidosHoy() {
   const listEl = document.getElementById("pos-pedidos-hoy-list");
   const resumenEl = document.getElementById("pos-pedidos-hoy-resumen");
   if (!listEl) return;
+  renderBaileys();
   const sumRes = await api("getDaySummary", { pin: state.posPin || "", adminPassword: state.adminPass || "" })
     .catch(() => ({ ok: false }));
   if (!sumRes.ok) {
@@ -368,7 +369,119 @@ async function loadPedidosHoy() {
   renderTicket();
   renderPedidosHoyList(sumRes.ultimas || []);
   renderTopProductos(sumRes.ultimas || [], sumRes.ventasHoy || 0);
+  actualizarBaileys(sumRes.ultimas || [], sumRes.ventasHoy || 0);
   loadHistoricoProductos();
+}
+
+// ── Botella de Baileys ────────────────────────────────────────
+// Cuenta los productos con "BAILEYS" en el nombre vendidos desde que se abrió
+// la botella. Cada día guarda cuántos se vendieron hoy (sale de los tickets de
+// hoy), así si se edita o borra un ticket el número se corrige solo.
+// Se guarda en este celular (localStorage), no en la hoja.
+const BAILEYS_KEY = "maddre_baileys";
+const hoyBogota = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Bogota" });
+
+function baileysEstado() {
+  let e = null;
+  try { e = JSON.parse(localStorage.getItem(BAILEYS_KEY) || "null"); } catch (err) {}
+  if (!e || typeof e !== "object") e = {};
+  if (!e.inicio) e.inicio = "2026-12-07";        // primera botella: desde el 7 dic 2026
+  if (!(e.ml > 0)) e.ml = 750;                    // tamaño de la botella (ml)
+  if (!(e.mlPorCafe > 0)) e.mlPorCafe = 30;       // Baileys por capuchino (ml)
+  if (!e.dias || typeof e.dias !== "object") e.dias = {};
+  if (!Array.isArray(e.historial)) e.historial = [];
+  if (!(e.baseInicio >= 0)) e.baseInicio = 0;     // ya vendidos el día que se abrió (botella anterior)
+  return e;
+}
+function baileysGuardar(e) { try { localStorage.setItem(BAILEYS_KEY, JSON.stringify(e)); } catch (err) {} }
+
+function contarBaileys(ventas) {
+  return calcularTopProductos(ventas)
+    .filter(p => p.nombre.toUpperCase().includes("BAILEYS"))
+    .reduce((t, p) => t + p.cant, 0);
+}
+
+function baileysVendidos(e) {
+  return Object.entries(e.dias).reduce((t, [dia, n]) => {
+    if (dia < e.inicio) return t;
+    return t + Math.max(0, (Number(n) || 0) - (dia === e.inicio ? e.baseInicio : 0));
+  }, 0);
+}
+
+function actualizarBaileys(ventas, ventasHoy) {
+  const e = baileysEstado();
+  const hoy = hoyBogota();
+  const n = contarBaileys(ventas);
+  const completo = ventas.length >= ventasHoy;
+  // Si Google no mandó todos los tickets de hoy, no bajar el número ya visto.
+  e.dias[hoy] = completo ? n : Math.max(Number(e.dias[hoy]) || 0, n);
+  e.hoyVisto = n;
+  // Solo se guardan los días de la botella actual.
+  Object.keys(e.dias).forEach(d => { if (d < e.inicio) delete e.dias[d]; });
+  baileysGuardar(e);
+  renderBaileys();
+}
+
+function renderBaileys() {
+  const el = document.getElementById("pos-baileys");
+  if (!el) return;
+  const e = baileysEstado();
+  const hoy = hoyBogota();
+  const fechaBonita = d => new Date(d + "T12:00:00").toLocaleDateString("es-CO", { weekday: "short", day: "numeric", month: "short" });
+  const alcanza = Math.floor(e.ml / e.mlPorCafe);
+  const vendidos = baileysVendidos(e);
+  const usados = vendidos * e.mlPorCafe;
+  const quedanMl = Math.max(0, e.ml - usados);
+  const quedanCafes = Math.floor(quedanMl / e.mlPorCafe);
+  const pct = Math.max(0, Math.min(100, Math.round(quedanMl / e.ml * 100)));
+  const color = quedanCafes <= 3 ? "#C0392B" : quedanCafes <= 8 ? "#D68910" : "#6B8E4E";
+  const antes = hoy < e.inicio;
+  const ultima = e.historial[e.historial.length - 1];
+  el.innerHTML = `
+    <p class="pos-pedidos-hoy-resumen" style="margin:.2rem 0 .7rem;color:var(--text-lt)">
+      Botella de ${e.ml} ml · ${e.mlPorCafe} ml por capuchino · abierta ${antes ? "desde el" : "el"} ${fechaBonita(e.inicio)}
+    </p>
+    ${antes ? `<p style="font-size:.85rem;margin:0 0 .6rem">Empieza a contar el ${fechaBonita(e.inicio)}.</p>` : ""}
+    <div style="display:flex;gap:.5rem;text-align:center;margin-bottom:.7rem">
+      <div style="flex:1"><p style="font-size:1.5rem;font-weight:700;margin:0">${vendidos}</p><p style="font-size:.72rem;color:var(--text-lt);margin:0">vendidos</p></div>
+      <div style="flex:1"><p style="font-size:1.5rem;font-weight:700;margin:0;color:${color}">${quedanCafes}</p><p style="font-size:.72rem;color:var(--text-lt);margin:0">quedan</p></div>
+      <div style="flex:1"><p style="font-size:1.5rem;font-weight:700;margin:0">${alcanza}</p><p style="font-size:.72rem;color:var(--text-lt);margin:0">alcanza en total</p></div>
+    </div>
+    <div style="height:12px;border-radius:6px;background:#eee;overflow:hidden">
+      <div style="height:100%;width:${pct}%;background:${color}"></div>
+    </div>
+    <p style="font-size:.78rem;color:var(--text-lt);margin:.35rem 0 .7rem">Usados ${usados} ml · quedan ${quedanMl} ml (${pct}%)</p>
+    ${quedanCafes <= 3 && !antes ? `<p style="font-size:.85rem;font-weight:600;color:${color};margin:0 0 .6rem">⚠️ Ya casi se acaba: compra otra botella.</p>` : ""}
+    ${ultima ? `<p style="font-size:.8rem;margin:0 0 .6rem">Botella anterior (${fechaBonita(ultima.inicio)} → ${fechaBonita(ultima.fin)}): <strong>${ultima.cafes} capuchinos</strong></p>` : ""}
+    <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+      <button class="btn-link" onclick="baileysBotellaNueva()">🍾 Abrí botella nueva</button>
+      <button class="btn-link" onclick="baileysAjustar()">⚙️ Cambiar ml</button>
+    </div>`;
+}
+
+function baileysBotellaNueva() {
+  const e = baileysEstado();
+  const hoy = hoyBogota();
+  const vendidos = hoy < e.inicio ? 0 : baileysVendidos(e);
+  if (!confirm(`¿Abriste una botella nueva de Baileys?\n\nLa botella que se acaba alcanzó para ${vendidos} capuchinos. El contador vuelve a empezar desde ya.`)) return;
+  if (hoy >= e.inicio) e.historial.push({ inicio: e.inicio, fin: hoy, cafes: vendidos });
+  e.inicio = hoy;
+  e.baseInicio = Number(e.dias[hoy]) || 0;   // lo de hoy hasta ahora fue de la botella anterior
+  Object.keys(e.dias).forEach(d => { if (d < hoy) delete e.dias[d]; });
+  baileysGuardar(e);
+  renderBaileys();
+  toast("🍾 Botella nueva: contador en cero");
+}
+
+function baileysAjustar() {
+  const e = baileysEstado();
+  const ml = parseInt(prompt("¿De cuántos ml es la botella?", e.ml), 10);
+  if (!(ml > 0)) return;
+  const porCafe = parseInt(prompt("¿Cuántos ml de Baileys lleva cada capuchino?", e.mlPorCafe), 10);
+  if (!(porCafe > 0)) return;
+  e.ml = ml; e.mlPorCafe = porCafe;
+  baileysGuardar(e);
+  renderBaileys();
 }
 
 // ── Histórico por producto (últimos 30 días) ──────────────────
